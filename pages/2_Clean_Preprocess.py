@@ -3,6 +3,7 @@ from sklearn.model_selection import train_test_split
 import pandas as pd
 from dateutil import parser
 import re
+import numpy as np
 
 def standardise_date(value):
     if pd.isna(value):
@@ -88,8 +89,9 @@ def CleanDF(df, progress_bar):
     for column in decimal_columns:
         df[column] = pd.to_numeric(df[column], errors="coerce")
 
-    # replace invalid negative values with missing values
+    # replace invalid negative and infinite values with missing values
     invalid_columns = ["num_links", "email_size_kb", "received_hops"]
+    df = df.replace([np.inf, -np.inf], np.nan)
 
     for column in invalid_columns:
         invalid_values = df[column] < 0
@@ -114,7 +116,7 @@ def CleanDF(df, progress_bar):
 
 ##### DROP DUPLICATES
     progress_bar.progress(70, text="Drop duplicates: removing identical email records...")
-    df = df.dropna(subset=["label"])
+    df = df.drop_duplicates()
 
     return df
 
@@ -193,6 +195,85 @@ def SplitDF(df):
     st.session_state["train_df"] = train_df
     st.session_state["test_df"] = test_df
 
+def RunCleaningPipeline(df):
+    progress_bar = st.progress(0, text="Starting cleaning process...")
+    
+    cleaned_df = CleanDF(df, progress_bar)
+    anonymised_df = AnonymiseDF(cleaned_df, progress_bar)
+
+    progress_bar.progress(90, text="Splitting: separating the dataset into stratified training and testing sets...")
+    SplitDF(anonymised_df)
+
+    train_df = st.session_state["train_df"]
+    test_df = st.session_state["test_df"]
+
+    progress_bar.progress(95, text="Fill medians: calculating training-set medians and filling missing numerical values in training and testing data...")
+
+    numerical_columns = [
+        "num_links",
+        "email_size_kb",
+        "received_hops"
+    ]
+    for column in numerical_columns:
+        median_value = train_df[column].median()
+        train_df[column] = train_df[column].fillna(median_value)
+        test_df[column] = test_df[column].fillna(median_value)
+
+    progress_bar.progress(100, text="Cleaning and preprocessing complete!")
+
+    # combine train and test datasets for overall analysis
+    combined_df = pd.concat(
+        [train_df, test_df],
+        axis=0
+    ).sort_index()
+
+    st.session_state["combined_df_cleaned"] = combined_df
+
+    cleaning_steps = pd.DataFrame({
+        "Cleaning Step": ["Drop columns", "Standardising", "Standardising dates", "Backfilling dates", "Remove missing labels", "Drop duplicates", "Anonymisation",
+            "Train-test split", "Median imputation"],
+        "What it did": [
+            "Removed email_id, message_id, language, spam_score and send_hour.",
+            "Removed whitespace, standardised labels and attachment values, standardised categories, filled missing categories with 'none', and handled empty subjects and bodies.",
+            "Converted dates into DD-MM-YYYY format.",
+            "Filled missing dates using the next available date.",
+            "Removed records without a recognised phishing label.",
+            "Removed duplicate email records, including duplicates created after anonymisation.",
+            "Replaced sender and receiver names, email addresses and phone numbers with placeholders. Kept email domains only.",
+            "Separated the dataset into 80% training and 20% testing data.",
+            "Filled missing numerical values using medians from the training data."
+        ]
+    })
+    st.session_state["cleaning_steps"] = cleaning_steps
+
+def DisplayCleaningResults():
+    # display cleaning summary
+    st.subheader("Cleaning Summary")
+    combined_df = st.session_state["combined_df_cleaned"]
+    cleaning_steps = st.session_state["cleaning_steps"]
+
+    st.dataframe(cleaning_steps, hide_index=True, use_container_width=True)
+
+    # display updated dataset statistics
+    st.subheader("Dataset Statistics After Cleaning")
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Records", f"{len(combined_df):,}")
+    col2.metric("Columns", f"{len(combined_df.columns):,}")
+    col3.metric("Missing Values", f"{int(combined_df.isna().sum().sum()):,}")
+
+    st.subheader("Missing Values After Cleaning")
+    cleaned_missing = combined_df.isna().sum()
+    cleaned_missing_df = cleaned_missing.reset_index()
+    cleaned_missing_df.columns = ["Column", "Missing Values"]
+    st.bar_chart(
+        cleaned_missing_df,
+        x="Column",
+        y="Missing Values"
+    )   
+
+    # display post cleaning data
+    st.dataframe(combined_df.head(10), use_container_width=True)
+    st.success("Dataset cleaned, split and missing numerical values imputed!")
 
 st.title("🛡️Clean & Preprocess")
 
@@ -229,89 +310,10 @@ st.bar_chart(
 st.dataframe(df.head(10), use_container_width=True)
 
 if st.button("Clean Dataset", type="primary"):
+    CleaningPipeline = RunCleaningPipeline(df)
+if "combined_df_cleaned" in st.session_state:
+    DisplayCleaningResults()
+    
 
-    progress_bar = st.progress(0, text="Starting cleaning process...")
-
-    cleaned_df = CleanDF(df, progress_bar)
-    anonymised_df = AnonymiseDF(cleaned_df, progress_bar)
-
-    progress_bar.progress(90, text="Splitting: separating the dataset into stratified training and testing sets...")
-    SplitDF(anonymised_df)
-
-    train_df = st.session_state["train_df"]
-    test_df = st.session_state["test_df"]
-
-    progress_bar.progress(95, text="Fill medians: calculating training-set medians and filling missing numerical values in training and testing data...")
-
-    numerical_columns = [
-        "num_links",
-        "email_size_kb",
-        "received_hops"
-    ]
-    for column in numerical_columns:
-        median_value = train_df[column].median()
-        train_df[column] = train_df[column].fillna(median_value)
-        test_df[column] = test_df[column].fillna(median_value)
-
-    progress_bar.progress(100, text="Cleaning and preprocessing complete!")
-
-    # combine train and test datasets for overall analysis
-    combined_df = pd.concat(
-        [train_df, test_df],
-        axis=0
-    ).sort_index()
-
-    st.session_state["combined_df_cleaned"] = combined_df
-
-    # display cleaning summary
-    st.subheader("Cleaning Summary")
-
-    cleaning_steps = pd.DataFrame({
-        "Cleaning Step": [
-            "Drop columns",
-            "Standardising",
-            "Standardising dates",
-            "Backfilling dates",
-            "Remove missing labels",
-            "Drop duplicates",
-            "Anonymisation",
-            "Train-test split",
-            "Median imputation"
-        ],
-        "What it did": [
-            "Removed email_id, message_id, language, spam_score and send_hour.",
-            "Removed whitespace, standardised labels and attachment values, standardised categories, filled missing categories with 'none', and handled empty subjects and bodies.",
-            "Converted dates into DD-MM-YYYY format.",
-            "Filled missing dates using the next available date.",
-            "Removed records without a recognised phishing label.",
-            "Removed duplicate email records, including duplicates created after anonymisation.",
-            "Replaced sender and receiver names, email addresses and phone numbers with placeholders. Kept email domains only.",
-            "Separated the dataset into 80% training and 20% testing data.",
-            "Filled missing numerical values using medians calculated from the training data."
-        ]
-    })
-
-    st.dataframe(cleaning_steps, hide_index=True, use_container_width=True)
-
-    # display updated dataset statistics
-    st.subheader("Dataset Statistics After Cleaning")
-    col1, col2, col3 = st.columns(3)
-    col1.metric("Records", f"{len(combined_df):,}")
-    col2.metric("Columns", f"{len(combined_df.columns):,}")
-    col3.metric("Missing Values", f"{int(combined_df.isna().sum().sum()):,}")
-
-    st.subheader("Missing Values After Cleaning")
-    cleaned_missing = combined_df.isna().sum()
-    cleaned_missing_df = cleaned_missing.reset_index()
-    cleaned_missing_df.columns = ["Column", "Missing Values"]
-    st.bar_chart(
-        cleaned_missing_df,
-        x="Column",
-        y="Missing Values"
-    )   
-
-    # display post cleaning data
-    st.dataframe(combined_df.head(10), use_container_width=True)
-
-    st.success("Dataset cleaned, split and missing numerical values imputed!")
+    
 

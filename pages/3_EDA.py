@@ -88,6 +88,135 @@ def EngineerFeatures(df):
 
     return df
 
+def DisplayCategoricalResults(engineered_df):
+    st.header("Categorical Feature Analysis")
+    categorical_columns = st.session_state["categorical_columns"]
+
+    selected_categorical = st.selectbox(
+        "Select a categorical feature",
+        categorical_columns
+    )
+
+    domain_columns = ["sender_email", "reply_to", "receiver_email"]
+    if selected_categorical in domain_columns:
+        values = engineered_df[selected_categorical].fillna("Missing")
+        top_20 = values.value_counts().head(20).index
+        filtered_df = engineered_df[values.isin(top_20)]
+
+        chart_data = pd.crosstab(
+            filtered_df[selected_categorical],
+            filtered_df["label"],
+            normalize="columns"
+        ) * 100
+
+    else:
+        chart_data = pd.crosstab(
+            engineered_df[selected_categorical].fillna("Missing"),
+            engineered_df["label"],
+            normalize="columns"
+        ) * 100
+
+    chart_data = chart_data.rename(
+        columns={0: "Legitimate", 1: "Phishing"}
+    )
+
+    chart_data = chart_data.reset_index().melt(
+        id_vars=selected_categorical,
+        var_name="Email Classification",
+        value_name="Percentage"
+    )
+
+    fig = px.bar(
+        chart_data,
+        x=selected_categorical,
+        y="Percentage",
+        color="Email Classification",
+        barmode="group",
+        title=f"{selected_categorical.replace('_', ' ').title()} by Email Classification",
+        labels={
+            selected_categorical: selected_categorical.replace("_", " ").title(),
+            "Percentage": "Percentage of emails (%)"
+        }
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+def DisplayBinaryResults(engineered_df):
+    st.header("Binary Feature Analysis")
+
+    binary_columns = st.session_state["binary_columns"]
+
+    selected_binary = st.selectbox(
+        "Select a binary feature",
+        binary_columns
+    )
+
+    chart_data = pd.crosstab(
+        engineered_df[selected_binary],
+        engineered_df["label"],
+        normalize="columns"
+    ) * 100
+
+    chart_data = chart_data.rename(
+        columns={0: "Legitimate", 1: "Phishing"}
+    )
+
+    chart_data = chart_data.reset_index().melt(
+        id_vars=selected_binary,
+        var_name="Email Classification",
+        value_name="Percentage"
+    )
+
+    chart_data[selected_binary] = chart_data[selected_binary].map({
+        0: "Doesn't have",
+        1: "Has"
+    })
+
+    fig = px.bar(
+        chart_data,
+        x=selected_binary,
+        y="Percentage",
+        color="Email Classification",
+        barmode="group",
+        title=f"{selected_binary.replace('_', ' ').title()} by Email Classification",
+        labels={
+            selected_binary: selected_binary.replace("_", " ").title(),
+            "Percentage": "Percentage of emails (%)"
+        }
+    )
+    st.plotly_chart(fig, use_container_width=True)
+
+def DisplayNumericalResults(engineered_df):
+    st.header("Numerical Feature Analysis")
+
+    numerical_columns = st.session_state["numerical_columns"]
+
+    selected_numerical = st.selectbox(
+        "Select a numerical feature",
+        numerical_columns
+    )
+
+    fig = px.box(
+        engineered_df,
+        x="label",
+        y=selected_numerical,
+        color="label",
+        points=False,
+        labels={
+            "label": "Email Classification",
+            selected_numerical: selected_numerical.replace("_", " ").title()
+        },
+        category_orders={"label": [0, 1]}
+    )
+
+    fig.update_xaxes(
+        tickvals=[0, 1],
+        ticktext=["Legitimate", "Phishing"]
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+
 st.title("🛡️Exploratory Data Analysis")
 
 if "combined_df_cleaned" not in st.session_state:
@@ -115,132 +244,9 @@ if "engineered_df" not in st.session_state:
 else:
     engineered_df = st.session_state["engineered_df"]
 
-
 st.subheader("Engineered Dataset")
 st.dataframe(engineered_df.head(10), use_container_width=True)
 
-st.header("Categorical Feature Analysis")
-categorical_columns = st.session_state["categorical_columns"]
-
-selected_categorical = st.selectbox(
-    "Select a categorical feature",
-    categorical_columns
-)
-
-domain_columns = ["sender_email", "reply_to", "receiver_email"]
-if selected_categorical in domain_columns:
-    values = engineered_df[selected_categorical].fillna("Missing")
-    top_20 = values.value_counts().head(20).index
-    filtered_df = engineered_df[values.isin(top_20)]
-
-    chart_data = pd.crosstab(
-        filtered_df[selected_categorical],
-        filtered_df["label"],
-        normalize="columns"
-    ) * 100
-
-else:
-    chart_data = pd.crosstab(
-        engineered_df[selected_categorical].fillna("Missing"),
-        engineered_df["label"],
-        normalize="columns"
-    ) * 100
-
-chart_data = chart_data.rename(
-    columns={0: "Legitimate", 1: "Phishing"}
-)
-
-chart_data = chart_data.reset_index().melt(
-    id_vars=selected_categorical,
-    var_name="Email Classification",
-    value_name="Percentage"
-)
-
-fig = px.bar(
-    chart_data,
-    x=selected_categorical,
-    y="Percentage",
-    color="Email Classification",
-    barmode="group",
-    title=f"{selected_categorical.replace('_', ' ').title()} by Email Classification",
-    labels={
-        selected_categorical: selected_categorical.replace("_", " ").title(),
-        "Percentage": "Percentage of emails (%)"
-    }
-)
-
-st.plotly_chart(fig, use_container_width=True)
-
-st.header("Binary Feature Analysis")
-
-binary_columns = st.session_state["binary_columns"]
-
-selected_binary = st.selectbox(
-    "Select a binary feature",
-    binary_columns
-)
-
-chart_data = pd.crosstab(
-    engineered_df[selected_binary],
-    engineered_df["label"],
-    normalize="columns"
-) * 100
-
-chart_data = chart_data.rename(
-    columns={0: "Legitimate", 1: "Phishing"}
-)
-
-chart_data = chart_data.reset_index().melt(
-    id_vars=selected_binary,
-    var_name="Email Classification",
-    value_name="Percentage"
-)
-
-chart_data[selected_binary] = chart_data[selected_binary].map({
-    0: "Doesn't have",
-    1: "Has"
-})
-
-fig = px.bar(
-    chart_data,
-    x=selected_binary,
-    y="Percentage",
-    color="Email Classification",
-    barmode="group",
-    title=f"{selected_binary.replace('_', ' ').title()} by Email Classification",
-    labels={
-        selected_binary: selected_binary.replace("_", " ").title(),
-        "Percentage": "Percentage of emails (%)"
-    }
-)
-
-st.plotly_chart(fig, use_container_width=True)
-
-st.header("Numerical Feature Analysis")
-
-numerical_columns = st.session_state["numerical_columns"]
-
-selected_numerical = st.selectbox(
-    "Select a numerical feature",
-    numerical_columns
-)
-
-fig = px.box(
-    engineered_df,
-    x="label",
-    y=selected_numerical,
-    color="label",
-    points=False,
-    labels={
-        "label": "Email Classification",
-        selected_numerical: selected_numerical.replace("_", " ").title()
-    },
-    category_orders={"label": [0, 1]}
-)
-
-fig.update_xaxes(
-    tickvals=[0, 1],
-    ticktext=["Legitimate", "Phishing"]
-)
-
-st.plotly_chart(fig, use_container_width=True)
+DisplayCategoricalResults(engineered_df)
+DisplayBinaryResults(engineered_df)
+DisplayNumericalResults(engineered_df)
