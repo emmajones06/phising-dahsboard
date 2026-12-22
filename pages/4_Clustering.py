@@ -11,6 +11,7 @@ from sklearn.decomposition import TruncatedSVD
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 import matplotlib.pyplot as plt
+from functions.transformation_functions import *
 
 def TransformClusteringData(train_df, test_df):
     if "data_transformed" in st.session_state:
@@ -22,82 +23,21 @@ def TransformClusteringData(train_df, test_df):
     X_test = test_df.drop(columns=["label"])
     y_test = test_df["label"]
 
-    # apply tf-idf to subject and body
-    subject_vectorizer = TfidfVectorizer(
-        max_features=3000,
-        stop_words="english"
-    )
-    subject_train_tfidf = subject_vectorizer.fit_transform(X_train["subject"])
-    subject_test_tfidf = subject_vectorizer.transform(X_test["subject"])
+    # fit transformers using training data and transform training data
+    transformers, X_train_reduced = fit_transformers(X_train, st.session_state["categorical_columns"])
 
-    body_vectorizer = TfidfVectorizer(
-        max_features=10000,
-        stop_words="english"
-    )
-    body_train_tfidf = body_vectorizer.fit_transform(X_train["body"])
-    body_test_tfidf = body_vectorizer.transform(X_test["body"])
+    # transform test data
+    X_test_reduced = transform_df(X_test, transformers)
 
-    # categorical transformation using one-hot encoding
-    categorical_columns = st.session_state["categorical_columns"]
-    encoded_train = pd.get_dummies(X_train[categorical_columns],dtype=int)
-    encoded_test = pd.get_dummies(X_test[categorical_columns],dtype=int)
+    # save transformers for email checker
+    st.session_state["transformers"] = transformers
 
-    encoded_train, encoded_test = encoded_train.align(
-        encoded_test,
-        join="left",
-        axis=1,
-        fill_value=0
-    )
-
-    # numerical transformation using scaling
-    numerical_columns = train_df.select_dtypes(include=["number"]).columns.drop("label")
-    numerical_train = X_train[numerical_columns]
-    numerical_test = X_test[numerical_columns]
-
-    scaler = StandardScaler(with_mean=False)
-    numerical_train_scaled = scaler.fit_transform(numerical_train)
-    numerical_test_scaled = scaler.transform(numerical_test)
-
-    # combine all transformed features
-    X_train_final = hstack([
-        csr_matrix(numerical_train_scaled),
-        csr_matrix(encoded_train),
-        subject_train_tfidf,
-        body_train_tfidf
-    ]).tocsr()
-
-    X_test_final = hstack([
-        csr_matrix(numerical_test_scaled),
-        csr_matrix(encoded_test),
-        subject_test_tfidf,
-        body_test_tfidf
-    ]).tocsr()
-
-    # reduce memory usage 
-    X_train_final = X_train_final.astype("float32")
-    X_test_final = X_test_final.astype("float32")
-
-    # apply dimensionality reduction
-    svd = TruncatedSVD(
-        n_components=300,
-        n_iter=3,
-        random_state=42
-    )
-    X_train_reduced = svd.fit_transform(X_train_final)
-    X_test_reduced = svd.transform(X_test_final)
-
-    # save fitted transformers for live email detection
-    st.session_state["subject_vectorizer"] = subject_vectorizer
-    st.session_state["body_vectorizer"] = body_vectorizer
-    st.session_state["encoded_columns"] = encoded_train.columns.tolist()
-    st.session_state["numerical_columns"] = numerical_columns.tolist()
-    st.session_state["scaler"] = scaler
-    st.session_state["svd"] = svd
-
+    # save transformed data
     st.session_state["X_train_reduced"] = X_train_reduced
     st.session_state["X_test_reduced"] = X_test_reduced
     st.session_state["y_train"] = y_train
     st.session_state["y_test"] = y_test
+
     st.session_state["data_transformed"] = True
 
 

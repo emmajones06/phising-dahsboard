@@ -1,72 +1,33 @@
-import pandas as pd
 import streamlit as st
+from functions.cleaning_functions import *
+from functions.feature_engineering_functions import *
+from functions.transformation_functions import transform_df
 
 
-def CleanEmail(df):
-    # Remove columns not used by the model
-    df = df.drop(
-        columns=["email_id", "message_id", "language", "spam_score", "send_hour"],
-        errors="ignore"
-    )
-
-    # Remove whitespace from strings
-    for column in df.select_dtypes(include="str").columns:
-        df[column] = df[column].str.strip()
-
-    # Replace empty strings with missing values
-    df = df.replace(r"^\s*$", pd.NA, regex=True)
-
-    # Standardise attachment values
-    df["has_attachment"] = df["has_attachment"].astype("string").str.lower()
-
-    attachment_mapping = {
-        "y": 1, "yes": 1, "1": 1, "true": 1,
-        "n": 0, "no": 0, "0": 0, "false": 0
-    }
-
-    df["has_attachment"] = df["has_attachment"].map(attachment_mapping)
-
-    # Standardise categorical columns
-    categorical_columns = ["attachment_type", "spf_result", "dkim_result"]
-
-    for column in categorical_columns:
-        df[column] = df[column].astype("string").str.lower()
-        df[column] = df[column].fillna("none")
-
-    # Convert integer columns
-    integer_columns = ["num_links", "received_hops"]
-
-    for column in integer_columns:
-        df[column] = pd.to_numeric(df[column], errors="coerce")
-
-        fractional_values = df[column].notna() & (df[column] % 1 != 0)
-        df.loc[fractional_values, column] = pd.NA
-
-    # Convert decimal columns
-    df["email_size_kb"] = pd.to_numeric(
-        df["email_size_kb"], errors="coerce"
-    )
-
-    # Replace infinite and negative numerical values
-    df = df.replace([np.inf, -np.inf], np.nan)
-
-    invalid_columns = ["num_links", "email_size_kb", "received_hops"]
-
-    for column in invalid_columns:
-        df.loc[df[column] < 0, column] = pd.NA
-
-    # Replace empty subjects and bodies
-    for column in ["subject", "body"]:
-        df[column] = df[column].fillna("")
-
-    # Standardise date
-    df["date"] = df["date"].apply(standardise_date)
-
-    # Fill missing numerical values using training medians
-    for column, median_value in st.session_state["numerical_medians"].items():
-        df[column] = df[column].fillna(median_value)
-
+def ProcessEmail(df):
+    df =standardise_dataframe(df)
+    df =standardise_dates(df)
+    df = anonymise_df_text(df)
+    df = anonymise_df_emails(df)
+    df = drop_names(df)
+    numerical_columns = ["num_links", "email_size_kb", "received_hops"]
+    medians = st.session_state["numerical_medians"]
+    for column in numerical_columns:
+        df[column] = df[column].fillna(medians[column])
+    df = engineer_features(df)
     return df
+
+def TransformEmail(df):
+    transformers = st.session_state["transformers"]
+    transformed_df = transform_df(df, transformers)
+    return transformed_df
+
+def PredictEmail(transformed_email, selected_model):
+    model = st.session_state["trained_models"][selected_model]
+    prediction = model.predict(transformed_email)[0]
+    probability = model.predict_proba(transformed_email)[0]
+    confidence = probability[list(model.classes_).index(prediction)] * 100
+    return prediction, confidence
 
 
 st.title("🛡️ Email Checker")
@@ -119,6 +80,11 @@ with col2:
 with col3:
     received_hops = st.text_input("Received hops")
 
+selected_model = st.selectbox(
+    "Select a model",
+    list(st.session_state["trained_models"].keys())
+)
+
 if st.button("Check email", type="primary"):
 
     email_df = pd.DataFrame([{
@@ -138,4 +104,13 @@ if st.button("Check email", type="primary"):
         "dkim_result": dkim_result,
         "received_hops": received_hops
     }])
-    st.write(email_df)
+    email_df = ProcessEmail(email_df)
+    transformed_email = TransformEmail(email_df)
+    prediction, confidence = PredictEmail(transformed_email, selected_model)
+    
+    if prediction == 1:
+        st.error("This email has been classified as PHISHING.")
+    else:
+        st.success("This email has been classified as LEGITIMATE.")
+
+    st.metric("Prediction confidence", f"{confidence:.2f}%")
