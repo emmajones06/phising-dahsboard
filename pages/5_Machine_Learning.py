@@ -199,7 +199,11 @@ def DisplayConfusionMatrices(confusion_matrices):
     plt.close(fig)
 
 
-st.title("🛡️ Supervised Learning")
+st.title("🛡️Supervised Learning")
+
+if "data_transformed" not in st.session_state:
+    st.warning("Please complete the Clustering page before looking at Supervised Learning.")
+    st.stop()
 
 X_train = st.session_state["X_train_reduced"]
 X_test = st.session_state["X_test_reduced"]
@@ -235,7 +239,7 @@ if "model_results" in st.session_state:
     results = st.session_state["model_results"]
     comparison_df = pd.DataFrame(results).T
     confusion_matrices = comparison_df["Confusion Matrix"].to_dict()
-    comparison_df = comparison_df.drop(columns=["Confusion Matrix"]).T
+    comparison_df = comparison_df.drop(columns=["Confusion Matrix"])
 
     comparison_df = comparison_df.sort_values(
         by=sort_metric,
@@ -253,7 +257,7 @@ if "model_results" in st.session_state:
     ])
 
     with tab1:
-        DisplayMetricComparison(comparison_df)
+        DisplayMetricComparison(comparison_df.T)
 
     with tab2:
         DisplayConfusionMatrices(confusion_matrices)

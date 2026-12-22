@@ -66,7 +66,7 @@ def CleanDF(df, progress_bar):
     # standardise hs_attachment
     df["has_attachment"] = (df["has_attachment"].astype("string").str.lower())
     attachment_mapping = {"y": 1, "yes": 1, "1": 1, "true": 1, "n": 0, "no": 0, "0": 0, "false": 0}
-    df["has_attachment"] = df["has_attachment"].map(attachment_mapping)
+    df["has_attachment"] = df["has_attachment"].map(attachment_mapping).fillna(0)
 
     # standardise categorical columns
     categorical_columns = ["attachment_type", "spf_result", "dkim_result"]
@@ -214,8 +214,12 @@ def RunCleaningPipeline(df):
         "email_size_kb",
         "received_hops"
     ]
+
+    st.session_state["numerical_medians"] = {}
+
     for column in numerical_columns:
         median_value = train_df[column].median()
+        st.session_state["numerical_medians"][column] = median_value
         train_df[column] = train_df[column].fillna(median_value)
         test_df[column] = test_df[column].fillna(median_value)
 

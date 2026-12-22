@@ -86,6 +86,14 @@ def TransformClusteringData(train_df, test_df):
     X_train_reduced = svd.fit_transform(X_train_final)
     X_test_reduced = svd.transform(X_test_final)
 
+    # save fitted transformers for live email detection
+    st.session_state["subject_vectorizer"] = subject_vectorizer
+    st.session_state["body_vectorizer"] = body_vectorizer
+    st.session_state["encoded_columns"] = encoded_train.columns.tolist()
+    st.session_state["numerical_columns"] = numerical_columns.tolist()
+    st.session_state["scaler"] = scaler
+    st.session_state["svd"] = svd
+
     st.session_state["X_train_reduced"] = X_train_reduced
     st.session_state["X_test_reduced"] = X_test_reduced
     st.session_state["y_train"] = y_train
