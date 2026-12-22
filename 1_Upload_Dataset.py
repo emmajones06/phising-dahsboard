@@ -23,7 +23,7 @@ uploaded_file = st.file_uploader(
 if uploaded_file is not None:
     try:
         df = pd.read_csv(uploaded_file)
-        df = df.head(5000)
+        #df = df.head(5000)
         st.session_state["uploaded_df"] = df
         st.session_state["uploaded_filename"] = uploaded_file.name
 
